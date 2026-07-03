@@ -162,7 +162,8 @@
     visibility: hidden;
   }
   #recu-print, #recu-print *,
-  #recu-appro-print, #recu-appro-print * {
+  #recu-appro-print, #recu-appro-print *,
+  #recu-paiement-print, #recu-paiement-print * {
     visibility: visible;
   }
 }

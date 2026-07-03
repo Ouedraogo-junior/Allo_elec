@@ -47,11 +47,6 @@ Route::middleware(['auth:sanctum', 'scope.boutique', 'audit'])->group(function (
         // Boutique
         Route::put('/boutiques/{id}',                   [BoutiqueController::class, 'update']);
 
-        // Référentiels
-        Route::get('/boutiques/{boutique_id}/referentiels',       [ReferentielController::class, 'index']);
-        Route::post('/boutiques/{boutique_id}/referentiels',      [ReferentielController::class, 'store']);
-        Route::put('/boutiques/{boutique_id}/referentiels/{id}',  [ReferentielController::class, 'update']);
-        Route::delete('/boutiques/{boutique_id}/referentiels/{id}', [ReferentielController::class, 'destroy']);
 
         // Paramètres
         Route::get('/boutiques/{boutique_id}/parametres',         [ParametreController::class, 'index']);
@@ -98,6 +93,13 @@ Route::middleware(['auth:sanctum', 'scope.boutique', 'audit'])->group(function (
 
         Route::get('/boutiques/{boutique_id}/clients/{id}/paiements', [ClientController::class, 'paiements']);
 
+
+        // Référentiels
+        Route::get('/boutiques/{boutique_id}/referentiels',       [ReferentielController::class, 'index']);
+        Route::post('/boutiques/{boutique_id}/referentiels',      [ReferentielController::class, 'store']);
+        Route::put('/boutiques/{boutique_id}/referentiels/{id}',  [ReferentielController::class, 'update']);
+        Route::delete('/boutiques/{boutique_id}/referentiels/{id}', [ReferentielController::class, 'destroy']);
+
         // Ventes
         Route::get('/boutiques/{boutique_id}/ventes',              [VenteController::class, 'index']);
         Route::post('/boutiques/{boutique_id}/ventes',             [VenteController::class, 'store']);
@@ -108,6 +110,8 @@ Route::middleware(['auth:sanctum', 'scope.boutique', 'audit'])->group(function (
         // Clients
         Route::get('/boutiques/{boutique_id}/clients',                        [ClientController::class, 'index']);
         Route::post('/boutiques/{boutique_id}/clients',                       [ClientController::class, 'store']);
+        Route::get('/boutiques/{boutique_id}/clients/stats',               [ClientController::class, 'stats']);
+        Route::get('/boutiques/{boutique_id}/clients/derniers-paiements', [ClientController::class, 'derniersPaiements']);
         Route::get('/boutiques/{boutique_id}/clients/{id}',                   [ClientController::class, 'show']);
         Route::put('/boutiques/{boutique_id}/clients/{id}',                   [ClientController::class, 'update']);
         Route::get('/boutiques/{boutique_id}/clients/{id}/dettes',            [ClientController::class, 'dettes']);

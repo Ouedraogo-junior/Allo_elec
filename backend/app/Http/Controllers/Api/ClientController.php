@@ -183,6 +183,58 @@ class ClientController extends Controller
         return response()->json($paiements);
     }
 
+    public function stats(int $boutique_id): JsonResponse
+    {
+        $stats = DB::select("
+            SELECT
+                COUNT(*) AS total_clients,
+                COUNT(CASE WHEN dette > 0 THEN 1 END) AS avec_dette,
+                COALESCE(SUM(CASE WHEN dette > 0 THEN dette END), 0) AS total_dettes
+            FROM (
+                SELECT
+                    c.id,
+                    COALESCE((
+                        SELECT SUM(vp.montant)
+                        FROM ventes v
+                        JOIN vente_paiements vp ON vp.vente_id = v.id AND vp.mode = 'credit'
+                        WHERE v.client_id = c.id AND v.statut = 'validee' AND v.boutique_id = ?
+                    ), 0)
+                    -
+                    COALESCE((
+                        SELECT SUM(pc.montant)
+                        FROM paiements_clients pc
+                        JOIN ventes v ON v.id = pc.vente_id AND v.statut = 'validee'
+                        WHERE pc.client_id = c.id AND v.boutique_id = ?
+                    ), 0) AS dette
+                FROM clients c
+                WHERE c.boutique_id = ?
+            ) AS sous_requete
+        ", [$boutique_id, $boutique_id, $boutique_id]);
+
+        return response()->json($stats[0]);
+    }
+
+    public function derniersPaiements(int $boutique_id): JsonResponse
+    {
+        $paiements = DB::select("
+            SELECT pc.*,
+                v.numero_facture,
+                v.total_net
+            FROM paiements_clients pc
+            JOIN ventes v ON v.id = pc.vente_id
+            WHERE pc.boutique_id = ?
+            AND pc.id IN (
+                SELECT MAX(id)
+                FROM paiements_clients
+                WHERE boutique_id = ?
+                GROUP BY client_id
+            )
+        ", [$boutique_id, $boutique_id]);
+
+        $map = collect($paiements)->keyBy('client_id');
+        return response()->json($map);
+    }
+
     private function calculerSolde(Vente $vente): float
     {
         $totalCredit = $vente->paiements()->where('mode', 'credit')->sum('montant');

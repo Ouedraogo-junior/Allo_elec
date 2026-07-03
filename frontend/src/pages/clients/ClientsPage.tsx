@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams,  useNavigate } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import { Plus, Search, Pencil, CreditCard, Printer, Eye } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { getClients, getPaiements } from '@/api/clients'
+import { getClients, getDerniersPaiements, getClientStats } from '@/api/clients'
 import type { Client, PaiementHistorique } from '@/api/clients'
 import { formatMontant } from '@/utils/format'
 import { toast } from 'sonner'
@@ -26,14 +26,15 @@ export default function ClientsPage() {
   const [formOpen, setFormOpen]             = useState(false)
   const [clientEdit, setClientEdit]         = useState<Client | null>(null)
   const [clientPaiement, setClientPaiement] = useState<Client | null>(null)
+  const [filters, setFilters]               = useState<ClientFilterValues>(defaultFilters)
 
-  const [filters, setFilters] = useState<ClientFilterValues>(defaultFilters)
+  // Stats globales (indépendantes de la pagination)
+  const [stats, setStats] = useState({ total_clients: 0, avec_dette: 0, total_dettes: 0 })
 
   const navigate = useNavigate()
 
-  // Historique paiements : Map clientId → dernier paiement
   const [historiquesPaiements, setHistoriquesPaiements] =
-    useState<Record<number, PaiementHistorique>>({})
+    useState<Record<number, PaiementHistorique[]>>({})
 
   const [recuClient, setRecuClient] = useState<Client | null>(null)
   const recuRef = useRef<HTMLDivElement>(null)
@@ -49,30 +50,50 @@ export default function ClientsPage() {
     setTimeout(() => handlePrint(), 100)
   }
 
+  const loadStats = async () => {
+    try {
+      const res = await getClientStats(id)
+      setStats(res.data)
+    } catch {
+      // silencieux
+    }
+  }
+
   const load = async (q = '') => {
     setLoading(true)
     try {
       const params: Record<string, unknown> = { per_page: 50 }
       if (q) params.search = q
-      const res  = await getClients(id, params)
+
+      // Charger les clients d'abord
+      const res = await getClients(id, params)
       const data = res.data?.data ?? res.data
       const liste: Client[] = Array.isArray(data) ? data : []
       setClients(liste)
       setTotal(res.data?.total ?? liste.length)
 
-      // Charger le dernier paiement pour chaque client qui a des paiements
-      const entries = await Promise.all(
-        liste.map(async c => {
-          try {
-            const r = await getPaiements(id, c.id)
-            const paiements: PaiementHistorique[] = r.data
-            if (paiements.length > 0) return [c.id, paiements[0]] as const
-          } catch { /* client sans paiement */ }
-          return null
-        })
-      )
-      const map: Record<number, PaiementHistorique> = {}
-      entries.forEach(e => { if (e) map[e[0]] = e[1] })
+      // Puis les stats et paiements séparément
+      const [resPaiements] = await Promise.all([
+        getDerniersPaiements(id),
+        loadStats(),
+      ])
+
+      const map: Record<number, PaiementHistorique[]> = {}
+      Object.entries(resPaiements.data).forEach(([clientId, p]: [string, unknown]) => {
+        const pai = p as Record<string, unknown>
+        map[Number(clientId)] = [{
+          id:       pai.id       as number,
+          montant:  pai.montant  as number,
+          mode:     pai.mode     as 'especes' | 'mobile_money',
+          date:     pai.date     as string,
+          vente_id: pai.vente_id as number,
+          vente: {
+            numero_facture: pai.numero_facture as string,
+            total_net:      pai.total_net      as number,
+            solde_restant:  0,
+          },
+        }]
+      })
       setHistoriquesPaiements(map)
 
     } catch {
@@ -82,49 +103,45 @@ export default function ClientsPage() {
     }
   }
 
-  useEffect(() => { load() }, [id])
+  useEffect(() => {
+    load()
+    loadStats()
+  }, [id])
+
   useEffect(() => {
     const t = setTimeout(() => load(search), 300)
     return () => clearTimeout(t)
   }, [search])
 
-  const totalDettes = clients.reduce((s, c) => s + Number(c.total_dette ?? 0), 0)
-  const avecDette   = clients.filter(c => Number(c.total_dette ?? 0) > 0).length
-
   const aujourdhui = new Date().toISOString().slice(0, 10)
   const recouvrementDuJour = Object.values(historiquesPaiements)
+    .flat()
     .filter(p => p.date?.slice(0, 10) === aujourdhui)
     .reduce((s, p) => s + Number(p.montant ?? 0), 0)
 
   const clientsFiltres = clients.filter(c => {
     const dette = Number(c.total_dette ?? 0)
-
-    // Filtre statut
     if (filters.statut === 'avec_dette' && dette <= 0) return false
     if (filters.statut === 'en_regle'   && dette >  0) return false
 
-    // Filtre date dernier paiement
     if (filters.dateDebut || filters.dateFin) {
-        const dernierPai = historiquesPaiements[c.id]
-        if (!dernierPai) return false
-
-        const datePai = new Date(dernierPai.date)
-        datePai.setHours(0, 0, 0, 0)
-
-        if (filters.dateDebut) {
+      const dernierPai = historiquesPaiements[c.id]?.[0]
+      if (!dernierPai) return false
+      const datePai = new Date(dernierPai.date)
+      datePai.setHours(0, 0, 0, 0)
+      if (filters.dateDebut) {
         const debut = new Date(filters.dateDebut)
         debut.setHours(0, 0, 0, 0)
         if (datePai < debut) return false
-        }
-        if (filters.dateFin) {
+      }
+      if (filters.dateFin) {
         const fin = new Date(filters.dateFin)
         fin.setHours(23, 59, 59, 999)
         if (datePai > fin) return false
-        }
+      }
     }
-
     return true
-})
+  })
 
   const handleSaved = (client: Client) => {
     setClients(prev => {
@@ -133,6 +150,7 @@ export default function ClientsPage() {
       return [client, ...prev]
     })
     setTotal(prev => clientEdit ? prev : prev + 1)
+    loadStats() // ← rafraîchir les stats après création
   }
 
   return (
@@ -152,19 +170,19 @@ export default function ClientsPage() {
         </Button>
       </div>
 
-      {/* Stats */}
+      {/* Stats — depuis l'endpoint dédié */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <p className="text-sm text-gray-500 mb-1">Total clients</p>
-          <p className="text-3xl text-[#1C1C1C]">{total}</p>
+          <p className="text-3xl text-[#1C1C1C]">{stats.total_clients}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <p className="text-sm text-gray-500 mb-1">Clients avec dettes</p>
-          <p className="text-3xl text-[#E8314A]">{avecDette}</p>
+          <p className="text-3xl text-[#E8314A]">{stats.avec_dette}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <p className="text-sm text-gray-500 mb-1">Créances totales</p>
-          <p className="text-3xl text-[#E8314A]">{formatMontant(totalDettes)}</p>
+          <p className="text-3xl text-[#E8314A]">{formatMontant(stats.total_dettes)}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <p className="text-sm text-gray-500 mb-1">Recouvrement du jour</p>
@@ -172,24 +190,24 @@ export default function ClientsPage() {
         </div>
       </div>
 
-      {/* Recherche + Filtres */}
-    <div className="bg-white rounded-xl border border-gray-200 p-4">
-      <div className="relative">
+      {/* Recherche */}
+      <div className="bg-white rounded-xl border border-gray-200 p-4">
+        <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
           <Input
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Rechercher par nom, prénom ou téléphone..."
             className="pl-10 border-gray-200"
-            />
+          />
+        </div>
       </div>
-    </div>
 
-    <ClientFilters
-    values={filters}
-    onChange={setFilters}
-    onReset={() => setFilters(defaultFilters)}
-    />
+      <ClientFilters
+        values={filters}
+        onChange={setFilters}
+        onReset={() => setFilters(defaultFilters)}
+      />
 
       {/* Tableau */}
       <div className="bg-white rounded-xl border border-gray-200">
@@ -254,8 +272,6 @@ export default function ClientsPage() {
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-
-                          {/* Bouton dédié vers le détail */}
                           <button
                             onClick={e => { e.stopPropagation(); navigate(`/boutiques/${boutiqueId}/clients/${c.id}`) }}
                             className="text-gray-400 hover:text-[#1A7A4A] transition-colors"
@@ -263,7 +279,6 @@ export default function ClientsPage() {
                           >
                             <Eye size={16} />
                           </button>
-
                           <button
                             onClick={e => { e.stopPropagation(); setClientEdit(c); setFormOpen(true) }}
                             className="text-gray-400 hover:text-[#1A7A4A] transition-colors"
@@ -271,7 +286,6 @@ export default function ClientsPage() {
                           >
                             <Pencil size={16} />
                           </button>
-
                           {dette > 0 && (
                             <button
                               onClick={e => { e.stopPropagation(); setClientPaiement(c) }}
@@ -281,7 +295,6 @@ export default function ClientsPage() {
                               <CreditCard size={16} />
                             </button>
                           )}
-
                           {dernierPai && (
                             <button
                               onClick={e => { e.stopPropagation(); lancerImpression(c) }}
@@ -314,24 +327,30 @@ export default function ClientsPage() {
         boutiqueId={id}
         client={clientPaiement}
         onClose={() => setClientPaiement(null)}
-        onPaid={() => load(search)}
+        onPaid={() => { load(search); loadStats() }}
         onPrintReady={({ client, paiement }) => {
-          // Mettre à jour l'historique local immédiatement sans attendre reload
-          setHistoriquesPaiements(prev => ({ ...prev, [client.id]: paiement }))
+          setHistoriquesPaiements(prev => ({
+            ...prev,
+            [client.id]: [paiement, ...(prev[client.id] ?? [])],
+          }))
         }}
       />
 
       {/* Zone impression cachée */}
       <div style={{ position: 'fixed', top: '-9999px', left: 0, width: '148mm', zIndex: -1 }}>
-        {recuClient && historiquesPaiements[recuClient.id] && boutiqueActive && (
-          <RecuPaiementImprimable
-            ref={recuRef}
-            client={recuClient}
-            boutique={boutiqueActive}
-            paiement={historiquesPaiements[recuClient.id]}
-            logoBase64={boutiqueActive.logo_base64 ?? null}
-          />
-        )}
+        {(() => {
+          if (!recuClient) return null
+          const pai = historiquesPaiements[recuClient.id]?.[0]
+          return pai?.vente && boutiqueActive ? (
+            <RecuPaiementImprimable
+              ref={recuRef}
+              client={recuClient}
+              boutique={boutiqueActive}
+              paiement={{ ...pai, vente: pai.vente }}
+              logoBase64={boutiqueActive.logo_base64 ?? null}
+            />
+          ) : null
+        })()}
       </div>
     </div>
   )

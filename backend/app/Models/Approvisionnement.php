@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class Approvisionnement extends Model
 {
@@ -30,9 +31,14 @@ class Approvisionnement extends Model
         return $this->hasMany(ApprovisionnementLigne::class);
     }
 
-    public static function genererReference(int $boutique_id): string
+     public static function genererReference(int $boutique_id): string
     {
-        $count = self::where('boutique_id', $boutique_id)->count() + 1;
-        return 'APPRO-' . str_pad($count, 5, '0', STR_PAD_LEFT);
+        return DB::transaction(function () use ($boutique_id) {
+            $count = self::where('boutique_id', $boutique_id)
+                ->lockForUpdate()
+                ->count();
+
+            return 'APPRO-' . str_pad($count + 1, 5, '0', STR_PAD_LEFT);
+        });
     }
 }

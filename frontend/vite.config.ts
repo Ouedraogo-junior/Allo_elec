@@ -15,12 +15,12 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [],
         // Ne pas cacher index.html
-        globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
       },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'android-chrome-192x192.png', 'android-chrome-512x512.png'],
       manifest: {
-        name: 'Hamed Telecom',
-        short_name: 'HamedTelecom',
+        name: 'Allo Group',
+        short_name: 'Allogroup',
         description: 'Gestion de magasin électronique',
         theme_color: '#1A7A4A',
         background_color: '#F4F6F5',

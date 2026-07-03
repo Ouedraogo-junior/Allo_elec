@@ -28,7 +28,12 @@ export default function ClientDetailPage() {
   const [loading,   setLoading]   = useState(true)
 
   const [paiementOpen, setPaiementOpen] = useState(false)
-  const [dernierPaiement, setDernierPaiement] = useState<PaiementHistorique | null>(null)
+  const [dernierPaiement, setDernierPaiement] = useState<{
+    montant: number
+    mode: 'especes' | 'mobile_money'
+    date: string
+    vente: { numero_facture: string; total_net: number; solde_restant: number }
+  } | null>(null)
 
   const recuRef = useRef<HTMLDivElement>(null)
   const [recuReady, setRecuReady] = useState(false)
@@ -47,17 +52,19 @@ export default function ClientDetailPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [resClient, resDettes, resPaiements] = await Promise.all([
-        getClient(boutiqueIdNum, clientIdNum),
-        getDettes(boutiqueIdNum, clientIdNum),
-        getPaiements(boutiqueIdNum, clientIdNum),
-      ])
+      const resClient = await getClient(boutiqueIdNum, clientIdNum)
       setClient(resClient.data)
+
+      const resDettes = await getDettes(boutiqueIdNum, clientIdNum)
       setDettes(resDettes.data.dettes ?? [])
       setTotalDette(resDettes.data.total_dette ?? 0)
+
+      const resPaiements = await getPaiements(boutiqueIdNum, clientIdNum)
       const liste: PaiementHistorique[] = resPaiements.data ?? []
       setPaiements(liste)
-      if (liste.length > 0) setDernierPaiement(liste[0])
+      const avecVente = liste.find(p => p.vente !== undefined)
+      if (avecVente?.vente) setDernierPaiement(avecVente as NonNullable<typeof dernierPaiement>)
+
     } catch {
       toast.error('Erreur lors du chargement')
     } finally {
@@ -299,8 +306,13 @@ export default function ClientDetailPage() {
       <PaiementDialog
         boutiqueId={boutiqueIdNum}
         client={paiementOpen ? client : null}
-        onClose={() => setPaiementOpen(false)}
-        onPaid={() => load()}
+        onClose={() => {
+          setPaiementOpen(false)
+          load()  // ← recharger après fermeture complète
+        }}
+        onPaid={() => {
+          // Ne pas appeler load() ici — laisser le dialog gérer l'impression d'abord
+        }}
         onPrintReady={({ paiement }) => {
           setDernierPaiement(paiement)
         }}
